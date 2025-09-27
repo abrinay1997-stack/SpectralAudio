@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analizador de Espectro RTA Pro v4</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --text-color: #e0e0e0;
+            --border-color: #333;
+            --font-family: 'Inter', sans-serif;
+            --grid-color: rgba(100, 100, 100, 0.3);
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
+            margin: 0; padding: 0;
+            width: 100%; height: 100%;
+            overflow: hidden;
+            background-color: #000000;
+            font-family: var(--font-family);
+            color: var(--text-color);
+            transition: background-color 0.3s ease;
+        }
+
+        #analyzer-container { position: relative; width: 100vw; height: 100vh; }
+        #spectrumCanvas { width: 100%; height: 100%; cursor: pointer; }
+
+        #top-ui-container {
+            position: absolute;
+            top: 0; left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #controls {
+            padding: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            background-color: rgba(10, 10, 10, 0.7);
+            backdrop-filter: blur(10px);
+            border-radius: 0 0 12px 12px;
+            border: 1px solid var(--border-color);
+            border-top: none;
+            transition: transform 0.3s ease-in-out, opacity 0.3s;
+        }
+        
+        #controls.collapsed {
+            transform: translateY(-100%);
+            opacity: 0;
+            pointer-events: none;
+        }
+        
+        #toggleControlsBtn {
+            width: 60px; height: 20px;
+            padding: 0; font-size: 1rem;
+            background: #222; border: 1px solid var(--border-color);
+            border-top: none;
+            border-radius: 0 0 8px 8px; cursor: pointer;
+            color: #888;
+        }
+        
+        .control-group { display: none; }
+        .control-group.visible { display: flex; align-items: center; gap: 1rem; }
+
+        button, select {
+            background-color: #2a2a2a; color: var(--text-color);
+            padding: 0.5rem 1rem; border: 1px solid var(--border-color);
+            border-radius: 8px; cursor: pointer; font-size: 0.9rem;
+            font-family: inherit; transition: all 0.2s ease;
+        }
+
+        button:hover, select:hover { background-color: #333; border-color: #555; }
+        
+        #settingsBtn {
+            position: absolute; top: 1rem; right: 1rem;
+            z-index: 20; width: 40px; height: 40px; padding: 0;
+            font-size: 1.5rem; background: rgba(30, 30, 30, 0.7);
+            backdrop-filter: blur(5px);
+        }
+
+        #settingsPanel {
+            position: absolute; top: 4rem; right: 1rem; z-index: 19;
+            padding: 1rem; background: rgba(20, 20, 20, 0.85);
+            backdrop-filter: blur(10px); border: 1px solid var(--border-color);
+            border-radius: 12px; width: 300px; display: flex;
+            flex-direction: column; gap: 1.2rem;
+            max-height: calc(100vh - 5rem); overflow-y: auto;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+        
+        #settingsPanel.hidden { opacity: 0; pointer-events: none; transform: translateY(-10px); }
+        .settings-section { display: flex; flex-direction: column; gap: 0.5rem; }
+        .settings-section h4 { margin: 0; font-weight: 600; color: #aaa; border-bottom: 1px solid #444; padding-bottom: 0.3rem; margin-bottom: 0.5rem; }
+        .color-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 8px; }
+        .color-swatch { width: 30px; height: 30px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; transition: all 0.2s ease; }
+        .color-swatch:hover { transform: scale(1.1); }
+        .color-swatch.active { border-color: #fff; transform: scale(1.1); }
+        .setting-row { display: flex; justify-content: space-between; align-items: center; }
+        .setting-row label { font-size: 0.9rem; }
+        .toggle-switch { width: 40px; height: 22px; background: #333; border-radius: 11px; position: relative; cursor: pointer; }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; background: #fff; border-radius: 50%; transition: 0.3s; }
+        input:checked + .slider { transform: translateX(18px); background-color: #00bcd4; }
+        input[type="range"] { width: 100%; }
+    </style>
+</head>
+<body>
+
+    <div id="analyzer-container">
+        <canvas id="spectrumCanvas"></canvas>
+        
+        <div id="top-ui-container">
+            <div id="controls">
+                <button id="startBtn">Iniciar Análisis</button>
+                <button id="pauseBtn" style="display: none;">Pausar</button>
+                <div class="control-group visible">
+                    <select id="visualStyle">
+                        <option value="line" selected>Línea</option>
+                        <option value="bars">Barras</option>
+                        <option value="fill">Relleno</option>
+                    </select>
+                </div>
+                <div id="octaveBandsControl" class="control-group">
+                    <select id="octaveBandsSelect">
+                        <option value="1">1/1 Octava</option>
+                        <option value="3" selected>1/3 Octava</option>
+                        <option value="6">1/6 Octava</option>
+                        <option value="12">1/12 Octava</option>
+                    </select>
+                </div>
+                 <div id="fftControl" class="control-group visible">
+                    <select id="fftSize">
+                        <option value="2048">2048</option>
+                        <option value="4096">4096</option>
+                        <option value="8192" selected>8192</option>
+                        <option value="16384">16384</option>
+                    </select>
+                </div>
+            </div>
+            <button id="toggleControlsBtn" style="display: none;">▼</button>
+        </div>
+
+        <button id="settingsBtn">⚙️</button>
+        <div id="settingsPanel" class="hidden">
+            <div class="settings-section">
+                <h4>Calibración</h4>
+                <div class="setting-row">
+                    <label for="gainSlider">Ganancia Visual</label>
+                    <span id="gainValueLabel">0.0 dB</span>
+                </div>
+                <input type="range" id="gainSlider" min="-20" max="40" value="0" step="0.5">
+            </div>
+            <div class="settings-section">
+                <h4>Picos (Peak Hold)</h4>
+                <div class="setting-row">
+                    <label for="peakHoldToggle">Activar Línea de Pico</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="peakHoldToggle" checked>
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <button id="resetPeaksBtn">Reiniciar Picos (o clic en pantalla)</button>
+            </div>
+            <div class="settings-section">
+                <h4>Ponderación</h4>
+                <div class="setting-row">
+                    <label for="aWeightingToggle">Curva A (A-Weighting)</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="aWeightingToggle">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+            </div>
+            <div class="settings-section"><h4>Color de Señal</h4><div id="signalPalette" class="color-palette"></div></div>
+            <div class="settings-section"><h4>Color de Pico</h4><div id="peakPalette" class="color-palette"></div></div>
+            <div class="settings-section"><h4>Color de Fondo</h4><div id="backgroundPalette" class="color-palette"></div></div>
+        </div>
+    </div>
+
+    <script>
+        // --- ESTADO Y CONFIGURACIÓN ---
+        const state = {
+            audioContext: null, analyser: null, rafId: null, isRunning: false, isPaused: false, lastFrameTime: 0,
+            freqData: null, peakData: null, octaveBandData: null, xPositions: null,
+            visualStyle: 'line', smoothing: 0.8, 
+            peakDecayRateDBperSec: 15.0,
+            signalColor: '#00d9ff', peakColor: '#ff477e', backgroundColor: '#121212',
+            octaveBands: 3, octaveCenters: [],
+            peakHoldEnabled: true, aWeightingEnabled: false,
+            // --- CAMBIOS CLAVE AQUÍ ---
+            dbRange: { min: -60, max: 0 }, // <-- CAMBIO 1: Rango vertical ajustado
+            visualGain: 29, // <-- CAMBIO 2: Nueva propiedad para la ganancia
+        };
+
+        // --- ELEMENTOS DEL DOM ---
+        const dom = {
+            // ... (elementos anteriores sin cambios)
+            gainSlider: document.getElementById('gainSlider'), // <-- Nuevo elemento del DOM
+            gainValueLabel: document.getElementById('gainValueLabel'), // <-- Nuevo elemento del DOM
+            startBtn: document.getElementById('startBtn'), pauseBtn: document.getElementById('pauseBtn'),
+            controls: document.getElementById('controls'),
+            toggleControlsBtn: document.getElementById('toggleControlsBtn'),
+            fftSizeSelect: document.getElementById('fftSize'), fftControl: document.getElementById('fftControl'),
+            visualStyleSelect: document.getElementById('visualStyle'),
+            octaveBandsControl: document.getElementById('octaveBandsControl'),
+            octaveBandsSelect: document.getElementById('octaveBandsSelect'),
+            canvas: document.getElementById('spectrumCanvas'), ctx: document.getElementById('spectrumCanvas').getContext('2d'),
+            settingsBtn: document.getElementById('settingsBtn'), settingsPanel: document.getElementById('settingsPanel'),
+            signalPalette: document.getElementById('signalPalette'), peakPalette: document.getElementById('peakPalette'),
+            backgroundPalette: document.getElementById('backgroundPalette'),
+            peakHoldToggle: document.getElementById('peakHoldToggle'),
+            resetPeaksBtn: document.getElementById('resetPeaksBtn'),
+            aWeightingToggle: document.getElementById('aWeightingToggle'),
+        };
+        
+        const PALETTES = {
+            signal: ['#00BCD4', '#00E5FF', '#1DE9B6', '#00C853', '#B2FF59', '#FFEA00', '#FFC107', '#FF9800', '#FF3D00', '#FF1744', '#F50057', '#E040FB'],
+            peak: ['#E0F7FA', '#B2EBF2', '#80DEEA', '#CCFF90', '#B9F6CA', '#FFFF8D', '#FFE57F', '#FFD180', '#FF9E80', '#FF8A80', '#FF80AB', '#EA80FC'],
+            background: ['#000000', '#121212', '#1c1c1c', '#212121', '#263238', '#0a0a1a', '#1a237e', '#0d47a1', '#004d40', '#1B5E20', '#3E23', '#880E4F']
+        };
+
+        // --- LÓGICA DE AUDIO Y ANÁLISIS ---
+        // initAudio, setupAnalyser, togglePause, resetPeaks sin cambios...
+         async function initAudio() {
+            if (state.audioContext) { state.audioContext.resume(); return; }
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
+                state.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                const source = state.audioContext.createMediaStreamSource(stream);
+                state.analyser = state.audioContext.createAnalyser();
+                source.connect(state.analyser);
+                generateOctaveCenters();
+                setupAnalyser();
+                dom.startBtn.style.display = 'none';
+                dom.pauseBtn.style.display = 'inline-block';
+                dom.toggleControlsBtn.style.display = 'block';
+                dom.toggleControlsBtn.textContent = '▲';
+                state.isRunning = true;
+                state.lastFrameTime = performance.now();
+                renderFrame();
+            } catch (err) { alert('Error al acceder al micrófono: ' + err.message); }
+        }
+        
+        function setupAnalyser() {
+            if (!state.analyser) return;
+            state.analyser.fftSize = parseInt(dom.fftSizeSelect.value, 10);
+            state.analyser.smoothingTimeConstant = state.smoothing;
+            // Aunque getFloatFrequencyData no usa min/maxDecibels para escalar, es buena práctica mantenerlos sincronizados con nuestro rango visual.
+            state.analyser.minDecibels = state.dbRange.min;
+            state.analyser.maxDecibels = state.dbRange.max;
+
+            const binCount = state.analyser.frequencyBinCount;
+            state.freqData = new Float32Array(binCount);
+            state.peakData = new Float32Array(binCount); 
+            resetPeaks();
+            state.octaveBandData = new Float32Array(state.octaveCenters.length);
+            precalculateXPositions();
+        }
+
+        function togglePause() {
+            state.isPaused = !state.isPaused;
+            dom.pauseBtn.textContent = state.isPaused ? 'Reanudar' : 'Pausar';
+            if (!state.isPaused) {
+                state.lastFrameTime = performance.now();
+                renderFrame();
+            }
+        }
+
+        function resetPeaks() {
+            state.peakData.fill(state.dbRange.min - state.visualGain); // Restablecer picos al mínimo absoluto
+        }
+
+        // --- LÓGICA DE DIBUJO ---
+        function renderFrame() {
+            const now = performance.now();
+            const deltaTime = (now - state.lastFrameTime) / 1000;
+            state.lastFrameTime = now;
+
+            if (!state.isRunning || state.isPaused) {
+                cancelAnimationFrame(state.rafId);
+                return;
+            }
+            state.rafId = requestAnimationFrame(renderFrame);
+            
+            state.analyser.getFloatFrequencyData(state.freqData);
+            
+            const nyquist = state.audioContext.sampleRate / 2;
+            const freqPerBin = nyquist / state.analyser.frequencyBinCount;
+
+            for (let i = 0; i < state.analyser.frequencyBinCount; i++) {
+                let currentDB = state.freqData[i];
+                if (!isFinite(currentDB)) currentDB = state.dbRange.min;
+
+                // --- CAMBIO CLAVE AQUÍ ---
+                currentDB += state.visualGain; // <-- CAMBIO 3: Aplicar ganancia visual
+
+                if (state.aWeightingEnabled) {
+                    const freq = i * freqPerBin;
+                    currentDB += getAWeighting(freq);
+                }
+                state.freqData[i] = currentDB;
+
+                if (state.peakHoldEnabled) {
+                    if (currentDB > state.peakData[i]) {
+                        state.peakData[i] = currentDB;
+                    } else {
+                        const decayAmount = state.peakDecayRateDBperSec * deltaTime;
+                        state.peakData[i] = Math.max(state.dbRange.min, state.peakData[i] - decayAmount);
+                    }
+                }
+            }
+            
+            const { ctx, canvas } = dom;
+            const width = canvas.width / window.devicePixelRatio;
+            const height = canvas.height / window.devicePixelRatio;
+
+            ctx.fillStyle = state.backgroundColor;
+            ctx.fillRect(0, 0, width, height);
+            
+            drawAxesAndGrid(width, height);
+
+            const drawFunc = { 
+                line: drawSpectrumAsLine, 
+                bars: drawSpectrumAsBars, 
+                fill: drawSpectrumAsFill 
+            }[state.visualStyle];
+            
+            drawFunc(width, height);
+        }
+
+        // --- El resto de funciones de dibujo y auxiliares no necesitan cambios ---
+        function drawAxesAndGrid(width, height) {
+            const { ctx } = dom;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(100, 100, 100, 0.3)';
+            ctx.fillStyle = 'rgba(224, 224, 224, 0.75)';
+            ctx.font = "13px 'Inter', sans-serif";
+            ctx.lineWidth = 1;
+
+            const freqLabels = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+            freqLabels.forEach(freq => {
+                const x = getLogX(freq, state.audioContext.sampleRate / 2, width);
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+                const label = freq >= 1000 ? `${freq/1000}k` : `${freq}`;
+                ctx.textAlign = 'center';
+                ctx.fillText(label, x, height - 8);
+            });
+
+            // El bucle del eje Y ahora usará el nuevo state.dbRange automáticamente
+            for (let db = state.dbRange.max; db >= state.dbRange.min; db -= 6) {
+                const y = getY(db, height);
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+                ctx.stroke();
+                ctx.textAlign = 'left';
+                ctx.fillText(`${db}dB`, 5, y - 5);
+            }
+            ctx.restore();
+        }
+        
+        // ... (resto de funciones sin cambios: drawSpectrumAsFill, drawSpectrumAsLine, etc.)
+        function drawSpectrumAsFill(width, height) { if (state.peakHoldEnabled) drawPath(width, height, true); drawPath(width, height, false); drawSpectrumAsLine(width, height, false, true); if (state.peakHoldEnabled) drawSpectrumAsLine(width, height, true, false); }
+        function drawSpectrumAsLine(width, height, isPeakLine = false, hasShadow = false) { const { ctx } = dom; const data = isPeakLine ? state.peakData : state.freqData; ctx.save(); ctx.strokeStyle = isPeakLine ? state.peakColor : state.signalColor; ctx.lineWidth = isPeakLine ? 1.5 : 2; if (hasShadow) { ctx.shadowBlur = 15; ctx.shadowColor = state.signalColor; } ctx.beginPath(); let firstPoint = true; for (let i = 0; i < state.analyser.frequencyBinCount; i++) { if (!state.xPositions[i]) continue; const x = state.xPositions[i]; const y = getY(data[i], height); if (firstPoint) { ctx.moveTo(x, y); firstPoint = false; } else { ctx.lineTo(x, y); } } ctx.stroke(); ctx.restore(); if (!isPeakLine && state.visualStyle === 'line' && state.peakHoldEnabled) { drawSpectrumAsLine(width, height, true, false); } }
+        function drawSpectrumAsBars(width, height) { calculateOctaveBands(); const { ctx } = dom; const nyquist = state.audioContext.sampleRate / 2; for (let i = 0; i < state.octaveCenters.length; i++) { const center = state.octaveCenters[i]; const lowFreq = center / (2 ** (1 / (2 * state.octaveBands))); const highFreq = center * (2 ** (1 / (2 * state.octaveBands))); if (highFreq < 20 || lowFreq > 20000) continue; const x = getLogX(lowFreq, nyquist, width); const nextX = getLogX(highFreq, nyquist, width); const barWidth = Math.max(1, nextX - x - 2); const y = getY(state.octaveBandData[i], height); const barHeight = height - y; if (barWidth > 0 && barHeight > 0) { const grad = ctx.createLinearGradient(0, height, 0, y); grad.addColorStop(0, state.signalColor + '33'); grad.addColorStop(0.5, state.signalColor + '99'); grad.addColorStop(1, state.signalColor); ctx.fillStyle = grad; ctx.fillRect(x, y, barWidth, barHeight); } } }
+        function drawPath(width, height, isPeakPath = false) { const { ctx } = dom; const data = isPeakPath ? state.peakData : state.freqData; const color = isPeakPath ? state.peakColor : state.signalColor; ctx.save(); const grad = ctx.createLinearGradient(0, height, 0, 0); grad.addColorStop(0, color + '00'); grad.addColorStop(0.3, color + '33'); grad.addColorStop(0.7, color + '99'); ctx.fillStyle = grad; ctx.globalAlpha = isPeakPath ? 0.3 : 0.9; ctx.beginPath(); ctx.moveTo(0, height); for (let i = 0; i < state.analyser.frequencyBinCount; i++) { if (state.xPositions[i] === null) continue; const x = state.xPositions[i]; const y = getY(data[i], height); ctx.lineTo(x, y); } ctx.lineTo(width, height); ctx.closePath(); ctx.fill(); ctx.restore(); }
+        function getLogX(freq, nyquist, width) { const minFreq = 20, maxFreq = Math.min(nyquist, 22000); if (freq <= minFreq) return 0; if (freq >= maxFreq) return width; return (Math.log10(freq / minFreq) / Math.log10(maxFreq / minFreq)) * width; }
+        function getY(db, height) { const { min, max } = state.dbRange; if (db < min) db = min; if (db > max) db = max; const value = (db - min) / (max - min); return (1 - value) * height * 0.9 + height * 0.05; }
+        function getAWeighting(freq) { if (freq < 10) return -Infinity; const f2 = freq * freq; const num = 1.2588966 * 148840000 * f2 * f2; const den = (f2 + 424.36) * Math.sqrt((f2 + 11599.29) * (f2 + 544496.41)) * (f2 + 148840000); if (den === 0) return -Infinity; const r_a = num / den; return 20 * Math.log10(r_a); }
+        function precalculateXPositions() { const binCount = state.analyser.frequencyBinCount; state.xPositions = new Float32Array(binCount); const nyquist = state.audioContext.sampleRate / 2; const freqPerBin = nyquist / binCount; const width = dom.canvas.width / window.devicePixelRatio; for (let i = 0; i < binCount; i++) { const freq = i * freqPerBin; if (freq < 20 || freq > 22000) { state.xPositions[i] = null; } else { state.xPositions[i] = getLogX(freq, nyquist, width); } } }
+        function resizeCanvas() { const dpr = window.devicePixelRatio || 1; dom.canvas.width = window.innerWidth * dpr; dom.canvas.height = window.innerHeight * dpr; dom.ctx.scale(dpr, dpr); if (state.audioContext) precalculateXPositions(); }
+        
+        // --- INICIALIZACIÓN Y MANEJADORES DE EVENTOS ---
+        function init() {
+            document.body.style.backgroundColor = state.backgroundColor;
+            window.addEventListener('resize', resizeCanvas);
+            dom.startBtn.addEventListener('click', initAudio);
+            dom.pauseBtn.addEventListener('click', togglePause);
+            dom.canvas.addEventListener('click', resetPeaks);
+            dom.fftSizeSelect.addEventListener('change', setupAnalyser);
+            dom.visualStyleSelect.addEventListener('change', (e) => {
+                state.visualStyle = e.target.value;
+                dom.octaveBandsControl.classList.toggle('visible', state.visualStyle === 'bars');
+                dom.fftControl.classList.toggle('visible', state.visualStyle !== 'bars');
+            });
+            dom.octaveBandsSelect.addEventListener('change', (e) => {
+                state.octaveBands = parseInt(e.target.value, 10);
+                generateOctaveCenters();
+                setupAnalyser();
+            });
+            dom.settingsBtn.addEventListener('click', () => dom.settingsPanel.classList.toggle('hidden'));
+            dom.toggleControlsBtn.addEventListener('click', () => {
+                dom.controls.classList.toggle('collapsed');
+                dom.toggleControlsBtn.textContent = dom.controls.classList.contains('collapsed') ? '▼' : '▲';
+            });
+            dom.settingsPanel.addEventListener('click', (e) => {
+                if (!e.target.classList.contains('color-swatch')) return;
+                const { color, type } = e.target.dataset;
+                state[`${type}Color`] = color;
+                if (type === 'background') document.body.style.backgroundColor = color;
+                updateActiveSwatches();
+            });
+            dom.peakHoldToggle.addEventListener('change', (e) => state.peakHoldEnabled = e.target.checked);
+            dom.resetPeaksBtn.addEventListener('click', resetPeaks);
+            dom.aWeightingToggle.addEventListener('change', (e) => state.aWeightingEnabled = e.target.checked);
+
+            // --- NUEVO MANEJADOR DE EVENTOS PARA LA GANANCIA ---
+            dom.gainSlider.addEventListener('input', (e) => {
+                state.visualGain = parseFloat(e.target.value);
+                dom.gainValueLabel.textContent = `${state.visualGain.toFixed(1)} dB`;
+            });
+
+            resizeCanvas();
+            populateColorSwatches();
+            generateOctaveCenters();
+        }
+
+        // --- CÓDIGO RESTANTE SIN CAMBIOS ---
+        function calculateOctaveBands() {if (!state.analyser || !state.octaveCenters.length) return;const binCount = state.analyser.frequencyBinCount;const nyquist = state.audioContext.sampleRate / 2;const freqPerBin = nyquist / binCount;state.octaveBandData.fill(state.dbRange.min);for (let i = 0; i < state.octaveCenters.length; i++) {const center = state.octaveCenters[i];const lowFreq = center / (2 ** (1 / (2 * state.octaveBands)));const highFreq = center * (2 ** (1 / (2 * state.octaveBands)));const lowBin = Math.floor(lowFreq / freqPerBin);const highBin = Math.ceil(highFreq / freqPerBin);let energySum = 0;let count = 0;for (let bin = lowBin; bin <= highBin && bin < binCount; bin++) {if (isFinite(state.freqData[bin])) {energySum += Math.pow(10, (state.freqData[bin]) / 10);count++;}}if (count > 0) {state.octaveBandData[i] = 10 * Math.log10(energySum / count);}}}
+        function generateOctaveCenters() {const bandsPerOctave = state.octaveBands;const centers = [1000];const ratio = 2 ** (1 / bandsPerOctave);let current = 1000;while (current * ratio < 20000) { current *= ratio; centers.push(current); }current = 1000;while (current / ratio > 20) { current /= ratio; centers.unshift(current); }state.octaveCenters = centers;}
+        function populateColorSwatches() {Object.keys(PALETTES).forEach(key => {const paletteDiv = dom[`${key}Palette`];if (!paletteDiv) return;paletteDiv.innerHTML = '';PALETTES[key].forEach(color => paletteDiv.appendChild(createSwatch(color, key)));});updateActiveSwatches();}
+        function createSwatch(color, type) {const swatch = document.createElement('div');swatch.className = 'color-swatch';swatch.style.backgroundColor = color;swatch.dataset.color = color;swatch.dataset.type = type;return swatch;}
+        function updateActiveSwatches() {document.querySelectorAll('.color-swatch').forEach(s => {s.classList.toggle('active', s.dataset.color === state[`${s.dataset.type}Color`]);});}
+
+        init();
+    </script>
+</body>
+</html>
